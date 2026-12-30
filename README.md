@@ -1,105 +1,202 @@
 # Monitor de Investimentos — Brasil
 
-Interface web simplificada (Streamlit) que raspa cotações em tempo real do dólar e das principais ações da B3, armazena tudo em um CSV tratado e aponta, por média de topo e média de mínima, os **bons momentos de comprar e vender**.
+Interface web (Streamlit) que busca cotações em tempo real do dólar, Ibovespa, cripto e das principais ações da B3 no **Yahoo Finance**, grava um histórico tratado em CSV e aponta, por **média de topo e média de mínima**, os momentos de **comprar, vender ou aguardar**.
 
 Repositório: https://github.com/agnor616/monitor-investimentos-br
 
-## O que o projeto faz
+## Funcionalidades
 
-- **Raspagem de dados:** busca cotações atuais (preço, abertura, máxima e mínima do dia) do Yahoo Finance para o dólar comercial, Ibovespa e as principais ações brasileiras.
-- **Armazenamento tratado:** salva cada leitura em `data/cotacoes.csv`, um arquivo simples, pronto para análise de variação de preços.
-- **Sinais de compra e venda:** calcula a média dos topos e a média das mínimas recentes de cada ativo e classifica:
-  - 🟢 **COMPRAR** — preço na ou abaixo da média das mínimas (ativo perto do fundo);
-  - 🔴 **VENDER** — preço na ou acima da média dos topos (ativo perto do topo);
-  - 🟡 **AGUARDAR** — preço entre as duas médias.
-- **Interface simplificada:** tabela de sinais, gráfico de variação por ativo e botão para baixar o CSV completo.
+- **Cotações atuais via Yahoo Finance** (`yfinance`, sem chave de API): preço atual, abertura, máxima e mínima do dia e variação diária (calculada contra o **fechamento anterior**, padrão do mercado). As buscas são feitas **em paralelo** (carteira de 10 ativos carrega em ~1,5s).
+- **Sinais claros e transparentes:**
+  - 🟢 **COMPRAR** — preço na ou abaixo da média das mínimas (perto do fundo recente);
+  - 🔴 **VENDER** — preço na ou acima da média das máximas (perto do topo recente);
+  - 🟡 **AGUARDAR** — preço entre as duas médias (ou banda sem amplitude).
+- **Duas bases de cálculo para os sinais:**
+  - **Candles diários (Yahoo)** *(padrão)* — usa as máximas e mínimas diárias reais de negociação dos últimos 1, 3, 6 ou 12 meses. Entrega sinais confiáveis imediatamente, sem precisar esperar horas de coleta intradiária.
+  - **Leituras coletadas (CSV)** — usa o histórico que você acumula localmente em `data/cotacoes.csv`.
+- **Posição na banda (0% a 100%)** e **variação acumulada na janela** para enxergar o quão perto cada ativo está de um sinal.
+- **Carteira personalizável:** escolha na barra lateral entre um catálogo de ativos (ações B3, dólar, euro, Ibovespa, Bitcoin) ou digite qualquer ticker (ex.: `BBAS3`, `RENT3`, `BTC-USD`). A carteira fica salva em `data/carteira.json`.
+  - Digitação inteligente: `vale3` vira `VALE3.SA` automaticamente; `dolar` ou `usd brl` vira `BRL=X`; `ibov` vira `^BVSP`.
+- **Coleta automática em background:**
+  - Roda em uma thread gerenciada no processo (funciona em várias abas ao mesmo tempo).
+  - Parada imediata e segura (`threading.Event`, sem travar esperando o timer).
+  - Auto-atualização da tela opcional enquanto a coleta roda.
+- **Coletor standalone (CLI):** `python -m src.coleta_continuo --intervalo 60` também funciona direto no terminal, encerrando de forma limpa com `Ctrl+C`.
+- **CSV íntegro e consistente:**
+  - Toda linha tem `timestamp` (CSVs antigos sem a coluna são migrados automaticamente na leitura).
+  - Gravação **atômica** e protegida por lock contra escrita concorrente.
+  - Cada coleta grava **uma única vez** (sem linhas duplicadas ou com timestamp nulo).
+- **Gráficos comparativos bem escalonados:**
+  - Modo **Variação (%) comparativa**: compara a performance de Ibovespa (~168 mil pontos), dólar (~R$ 5,60) e ações (~R$ 15 a 60) na mesma escala percentual.
+  - Modo **Preço nominal por ativo**: evolução detalhada de um ativo específico.
+- **Filtro de histórico por ticker e exportação CSV** compatível com Excel (`UTF-8` com BOM).
+- **Resiliência a falhas de rede/tickers:** se um ticker falhar ou o Yahoo estiver instável, os demais continuam sendo coletados e os erros são exibidos de forma clara, sem derrubar o app.
+- **21 testes automatizados com `pytest`** cobrindo coleta, CSV, sinais e threads de background.
+
+## Telas da aplicação
+
+### Painel de sinais e cotações
+![Painel de sinais](docs/painel.png)
+
+### Gráficos de evolução
+![Gráficos](docs/graficos.png)
 
 ## De onde vêm os dados
 
-Todas as cotações vêm do **Yahoo Finance** via biblioteca `yfinance` (gratuita, sem chave de API). Os ativos rastreados por padrão são:
+Todas as cotações vêm do **Yahoo Finance** via `yfinance` (gratuito, sem chave de API). A carteira padrão contém:
 
-| Ticker | Ativo |
-|---|---|
-| `BRL=X` | Dólar Comercial (USD/BRL) |
-| `^BVSP` | Ibovespa |
-| `VALE3.SA` | Vale |
-| `PETR4.SA` | Petrobras PN |
-| `ITUB4.SA` | Itaú Unibanco PN |
-| `BBDC4.SA` | Bradesco PN |
-| `ABEV3.SA` | Ambev |
-| `WEGE3.SA` | WEG |
-| `SUZB3.SA` | Suzano |
-| `MGLU3.SA` | Magazine Luiza |
+| Ticker | Ativo | Unidade exibida |
+|---|---|---|
+| `BRL=X` | Dólar Comercial (USD/BRL) | R$ |
+| `^BVSP` | Ibovespa | pts |
+| `VALE3.SA` | Vale ON | R$ |
+| `PETR4.SA` | Petrobras PN | R$ |
+| `ITUB4.SA` | Itaú Unibanco PN | R$ |
+| `BBDC4.SA` | Bradesco PN | R$ |
+| `ABEV3.SA` | Ambev ON | R$ |
+| `WEGE3.SA` | WEG ON | R$ |
+| `SUZB3.SA` | Suzano ON | R$ |
+| `MGLU3.SA` | Magazine Luiza ON | R$ |
 
-Você pode alterar a lista em `src/coleta.py` (`ATIVOS_PADRAO`).
+> A unidade é tratada corretamente na tabela e nos gráficos (Ibovespa em **pts**, ações e câmbio em **R$**). Cotações de mercado podem ter atraso conforme a fonte.
 
 ## Como instalar e rodar
+
+Requisitos: **Python 3.10+** e conexão com a internet (para buscar as cotações).
 
 ### Opção 1: script rápido (recomendado)
 
 ```bash
+git clone https://github.com/agnor616/monitor-investimentos-br.git
+cd monitor-investimentos-br
 chmod +x run.sh
 ./run.sh
 ```
 
-O script cria o ambiente virtual, instala as dependências, coleta as cotações iniciais e inicia a interface.
+O `run.sh` cria automaticamente o ambiente virtual em `.venv` (pasta local do projeto), instala as dependências, faz uma coleta inicial (se ainda não houver CSV) e inicia a interface em `http://localhost:8501`.
+
+Para usar outra porta ou outro ambiente virtual:
+
+```bash
+PORT=8503 ./run.sh
+# ou reutilizando um venv existente:
+VENV_DIR=~/.venvs/ml PORT=8503 ./run.sh
+```
 
 ### Opção 2: passo a passo
 
 ```bash
-python3 -m venv ~/.venvs/ml
-~/.venvs/ml/bin/pip install -r requirements.txt
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
 
-# Primeira coleta de cotações
-~/.venvs/ml/bin/python -m src.coleta
+# Primeira coleta manual (opcional — também pode ser feita pelo botão na interface)
+python -m src.coleta
 
 # Iniciar a interface web
-~/.venvs/ml/bin/streamlit run app.py
+streamlit run app.py
 ```
 
-Abra `http://localhost:8501`. Clique em **"Atualizar cotações agora"** para buscar os preços atuais e salvar no CSV. Cada clique acrescenta uma nova linha ao histórico de cada ativo, permitindo acompanhar a variação ao longo do tempo.
+Abra `http://localhost:8501`.
+
+## Rodando os testes
+
+```bash
+pip install -r requirements-dev.txt
+pytest -v
+```
+
+Os testes cobrem:
+- normalização de tickers e detecção de unidade;
+- gravação única com timestamp, migração de CSV antigo e integridade sob escrita concorrente;
+- fallback para candles diários quando `fast_info` vem incompleto;
+- regras de sinal (`COMPRAR`, `VENDER`, `AGUARDAR`) e casos de banda plana;
+- execução do `loop_coletor` em **thread secundária** (sem erro de `signal.signal`), parada rápida via `Event` e gerenciamento de ciclo de vida da thread (`GerenciadorColetor`).
+
+### Ativando CI no GitHub Actions (opcional)
+
+Se quiser rodar os testes automaticamente no GitHub a cada push, crie o arquivo `.github/workflows/testes.yml` diretamente pelo site do GitHub (**Add file → Create new file**, pois criar workflows exige o escopo `workflow` no token OAuth) colando:
+
+<details>
+<summary>Ver conteúdo do testes.yml</summary>
+
+```yaml
+name: Testes
+
+on:
+  push:
+    branches: [master, main]
+  pull_request:
+
+jobs:
+  pytest:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Instalar dependências
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements-dev.txt
+      - name: Rodar testes
+        run: python -m pytest -q
+```
+
+</details>
 
 ## Estrutura do projeto
 
 | Arquivo | Função |
 |---|---|
-| `app.py` | Interface Streamlit com tabela de sinais, gráfico de variação e controles de coleta |
-| `src/coleta.py` | Raspagem de cotações sob demanda e gravação no CSV tratado |
-| `src/coleta_continuo.py` | Coletor em loop contínuo (acumula leituras no CSV a cada N segundos) |
-| `src/analise.py` | Médias de topo/mínima e geração de sinais de compra/venda |
-| `data/cotacoes.csv` | Histórico coletado (gerado na primeira execução) |
-| `requirements.txt` | Dependências Python |
+| `app.py` | Interface Streamlit (carteira, sinais, gráficos, histórico e controles) |
+| `src/coleta.py` | Busca no Yahoo Finance, normalização de tickers, CSV atômico e `carteira.json` |
+| `src/coleta_continuo.py` | Loop contínuo (`loop_coletor`), gerenciador de thread (`GerenciadorColetor`) e CLI |
+| `src/analise.py` | Médias de topo/mínima, sinais de compra/venda, resumo e posição na banda |
+| `.streamlit/config.toml` | Tema claro e configurações do servidor Streamlit |
+| `tests/` | Testes automatizados (`pytest`, 21 testes) |
+| `docs/` | Capturas de tela da interface |
+| `pytest.ini` / `requirements-dev.txt` | Configuração e dependências de teste |
+| `data/cotacoes.csv` | Histórico coletado *(gerado em execução, não versionado)* |
+| `data/carteira.json` | Carteira personalizada do usuário *(gerada em execução, não versionada)* |
 | `run.sh` | Script rápido de inicialização |
+| `requirements.txt` / `requirements-dev.txt` | Dependências de produção e de desenvolvimento |
 
 ## Como funciona a lógica de compra e venda
 
-A análise usa a janela de leituras mais recentes (padrão: 10):
+Para cada ativo, na janela dos últimos **N** períodos (padrão: 10):
 
-- **Média do topo** = média das máximas diárias recentes do ativo.
-- **Média da mínima** = média das mínimas diárias recentes do ativo.
-- **COMPRAR:** preço atual ≤ média da mínima → ativo está perto do fundo recente.
-- **VENDER:** preço atual ≥ média do topo → ativo está perto do topo recente.
-- **AGUARDAR:** preço entre as duas médias → sem sinal claro.
+- **Média do topo (`media_topo`)** = média das máximas (`maxima`) na janela.
+- **Média da base (`media_base`)** = média das mínimas (`minima`) na janela.
+- **COMPRAR:** `preço atual <= média_base` (e a banda tem amplitude).
+- **VENDER:** `preço atual >= média_topo` (e a banda tem amplitude).
+- **AGUARDAR:** entre as duas médias — inclusive quando `media_topo == media_base` (evita falso sinal em mercado lateralizado parado).
+- **Posição na banda:** `(preço - média_base) / (média_topo - média_base) × 100` — valores abaixo de 0% indicam preço abaixo do suporte médio; acima de 100%, acima da resistência média.
 
-Esses parâmetros são simples, transparentes e fáceis de ajustar em `src/analise.py`.
+## Coleta contínua
 
-## Coleta contínua (rotina automática)
+Há duas formas de rodar a coleta contínua:
 
-Como as cotações mudam ao longo do dia, o projeto inclui um coletor contínuo (`src/coleta_continuo.py`) que roda em loop e acumula leituras no CSV a cada intervalo definido. Na interface você encontra:
+1. **Pela interface:** barra lateral → **▶️ Iniciar coleta automática**, escolhendo o intervalo (15s a 5 min). O estado da thread é compartilhado no processo, então abrir outra aba do navegador mostra corretamente que a coleta está ativa. Para encerrar, clique em **⏹️ Parar coleta automática**.
+2. **Pelo terminal (processo separado do Streamlit):**
 
-- **▶️ Iniciar coleta automática** — começa a coletar cotações a cada N segundos (padrão: 60s) em background, acumulando histórico no `data/cotacoes.csv`.
-- **⏹️ Parar coleta automática** — encerra o loop quando não precisar mais.
+   ```bash
+   python -m src.coleta_continuo --intervalo 60
+   ```
 
-Cada linha gravada inclui um `timestamp`, então você pode analisar variação de preços ao longo do tempo e identificar padrões de compra e venda com base em histórico real, não apenas na cotação do momento.
+   O coletor roda em foreground, imprime cada ciclo e pode ser parado com `Ctrl+C` (tratamento de `SIGINT`/`SIGTERM` registrado apenas na thread principal, onde o Python permite).
 
-## CSV tratado para análise
+## Formato do CSV tratado
 
-O arquivo `data/cotacoes.csv` guarda, por leitura:
+Arquivo: `data/cotacoes.csv` (codificação UTF-8, separador `,`)
 
-`timestamp, ticker, nome, ultimo, abertura, maxima, minima, variacao_dia`
-
-Pode ser aberto direto no Excel, Google Planilhas ou qualquer ferramenta de análise de dados para estudar variação de preços e encontrar padrões de compra e venda.
+```text
+timestamp,ticker,nome,ultimo,abertura,maxima,minima,variacao_dia
+2026-12-30 10:15:32,BRL=X,Dólar Comercial (USD/BRL),5.6543,5.6400,5.6700,5.6300,0.25
+2026-12-30 10:15:32,^BVSP,Ibovespa,168512.30,168100.00,168900.00,167800.00,0.25
+```
 
 ---
 
-> Ferramenta de apoio à decisão. Não constitui recomendação de investimento. Cotações podem ter atraso dependendo da fonte.
+> **Aviso:** ferramenta educacional de apoio à análise. Não constitui recomendação de investimento, oferta ou solicitação de compra/venda de valores mobiliários.

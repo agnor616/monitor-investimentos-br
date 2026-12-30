@@ -1,9 +1,17 @@
-# Dados coletados (gerados em execução — não versionar o histórico ao vivo)
+# Dados e configurações gerados em execução (não versionar histórico ao vivo)
 data/cotacoes.csv
+data/carteira.json
+data/*.tmp
 
-# Ambiente e artefatos locais
+# Bancos locais
+*.db
+*.db-journal
+
+# Ambiente virtual e artefatos locais
 .venv/
+venv/
 __pycache__/
 *.pyc
+.pytest_cache/
 *.log
 .streamlit/secrets.toml
