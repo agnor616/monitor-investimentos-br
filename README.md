@@ -35,6 +35,17 @@ Você pode alterar a lista em `src/coleta.py` (`ATIVOS_PADRAO`).
 
 ## Como instalar e rodar
 
+### Opção 1: script rápido (recomendado)
+
+```bash
+chmod +x run.sh
+./run.sh
+```
+
+O script cria o ambiente virtual, instala as dependências, coleta as cotações iniciais e inicia a interface.
+
+### Opção 2: passo a passo
+
 ```bash
 python3 -m venv ~/.venvs/ml
 ~/.venvs/ml/bin/pip install -r requirements.txt
