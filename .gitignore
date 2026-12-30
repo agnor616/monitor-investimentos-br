@@ -1,0 +1,9 @@
+# Dados coletados (gerados em execução — não versionar o histórico ao vivo)
+data/cotacoes.csv
+
+# Ambiente e artefatos locais
+.venv/
+__pycache__/
+*.pyc
+*.log
+.streamlit/secrets.toml
