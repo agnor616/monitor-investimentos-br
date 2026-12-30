@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 from pathlib import Path
+import threading
 
 import streamlit as st
 import plotly.graph_objects as go
 
-from src.coleta import ATIVOS_PADRAO, buscar_cotacoes, historico
+from src.coleta import ATIVOS_PADRAO, buscar_cotacoes, CSV_PATH as COLETA_CSV
 from src.analise import carregar, sinais, resumo_geral, ultimas_por_ticker
+from src.coleta_continuo import loop_coletor, INTERVALO_PADRAO
 
 ROOT = Path(__file__).resolve().parent.parent
 CSV_PATH = ROOT / "data" / "cotacoes.csv"
@@ -17,11 +19,36 @@ st.set_page_config(page_title="Monitor de Investimentos BR", page_icon="📈", l
 
 st.title("📈 Monitor de Investimentos — Brasil")
 st.caption(
-    "Raspagem de cotações em tempo real (Yahoo Finance), armazenamento em CSV tratado e "
+    "Raspagem de cotações em tempo real (Yahoo Finance), coleta contínua em CSV tratado e "
     "sinais de compra/venda por média de topo e mínima."
 )
 
-col_a, col_b, col_c = st.columns([1, 1, 1.4])
+# --- estado da coleta contínua ------------------------------------------------
+if "coletor_ativo" not in st.session_state:
+    st.session_state.coletor_ativo = False
+if "coletor_thread" not in st.session_state:
+    st.session_state.coletor_thread = None
+
+def _iniciar_coletor(intervalo: int):
+    """Inicia a thread de coleta contínua em background."""
+    if st.session_state.coletor_ativo:
+        return
+    st.session_state.coletor_ativo = True
+    t = threading.Thread(
+        target=loop_coletor,
+        kwargs={"intervalo": intervalo},
+        daemon=True,
+    )
+    t.start()
+    st.session_state.coletor_thread = t
+
+def _parar_coletor():
+    """Marca para parar a coleta contínua."""
+    st.session_state.coletor_ativo = False
+
+# --- controles -----------------------------------------------------------------
+col_a, col_b, col_c, col_d = st.columns([1.3, 1, 1, 1.4])
+
 with col_a:
     if st.button("🔄 Atualizar cotações agora", use_container_width=True):
         with st.spinner("Buscando cotações..."):
@@ -32,12 +59,24 @@ with col_b:
     janela = st.number_input("Janela de análise (leituras)", min_value=2, max_value=100, value=10, step=1)
 
 with col_c:
-    st.write("")  # espaçamento
+    intervalo = st.number_input("Intervalo coleta (segundos)", min_value=10, max_value=3600, value=INTERVALO_PADRAO, step=10)
 
-# Carrega histórico e gera sinais
+with col_d:
+    if st.session_state.coletor_ativo:
+        if st.button("⏹️ Parar coleta automática", use_container_width=True, type="primary"):
+            _parar_coletor()
+            st.success("Coleta automática parada.")
+    else:
+        if st.button("▶️ Iniciar coleta automática", use_container_width=True, type="primary"):
+            _iniciar_coletor(int(intervalo))
+            st.success(f"Coleta automática iniciada (a cada {intervalo}s).")
+
+st.divider()
+
+# --- sinais --------------------------------------------------------------------
 df_hist = carregar()
 if df_hist.empty:
-    st.info("Nenhuma cotação coletada ainda. Clique em **Atualizar cotações agora** para iniciar.")
+    st.info("Nenhuma cotação coletada ainda. Clique em **Atualizar cotações agora** ou inicie a coleta automática.")
 else:
     df_sinais = sinais(df_hist, janela=int(janela))
     res = resumo_geral(df_sinais)
@@ -88,7 +127,8 @@ else:
     st.divider()
     st.subheader("Histórico completo (CSV tratado)")
     st.write(f"Arquivo: `{CSV_PATH}` — {len(df_hist)} linhas coletadas.")
-    st.dataframe(df_hist.tail(50), use_container_width=True, hide_index=True)
+    colunas_exibir = [c for c in df_hist.columns if c in ("timestamp", "ticker", "nome", "ultimo", "abertura", "maxima", "minima", "variacao_dia")]
+    st.dataframe(df_hist[colunas_exibir].tail(50), use_container_width=True, hide_index=True)
     st.download_button(
         label="💾 Baixar CSV completo",
         data=df_hist.to_csv(index=False, encoding="utf-8"),

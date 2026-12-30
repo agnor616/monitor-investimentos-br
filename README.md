@@ -63,11 +63,13 @@ Abra `http://localhost:8501`. Clique em **"Atualizar cotações agora"** para bu
 
 | Arquivo | Função |
 |---|---|
-| `app.py` | Interface Streamlit com tabela de sinais e gráfico de variação |
-| `src/coleta.py` | Raspagem de cotações e gravação no CSV tratado |
+| `app.py` | Interface Streamlit com tabela de sinais, gráfico de variação e controles de coleta |
+| `src/coleta.py` | Raspagem de cotações sob demanda e gravação no CSV tratado |
+| `src/coleta_continuo.py` | Coletor em loop contínuo (acumula leituras no CSV a cada N segundos) |
 | `src/analise.py` | Médias de topo/mínima e geração de sinais de compra/venda |
 | `data/cotacoes.csv` | Histórico coletado (gerado na primeira execução) |
 | `requirements.txt` | Dependências Python |
+| `run.sh` | Script rápido de inicialização |
 
 ## Como funciona a lógica de compra e venda
 
@@ -81,11 +83,20 @@ A análise usa a janela de leituras mais recentes (padrão: 10):
 
 Esses parâmetros são simples, transparentes e fáceis de ajustar em `src/analise.py`.
 
+## Coleta contínua (rotina automática)
+
+Como as cotações mudam ao longo do dia, o projeto inclui um coletor contínuo (`src/coleta_continuo.py`) que roda em loop e acumula leituras no CSV a cada intervalo definido. Na interface você encontra:
+
+- **▶️ Iniciar coleta automática** — começa a coletar cotações a cada N segundos (padrão: 60s) em background, acumulando histórico no `data/cotacoes.csv`.
+- **⏹️ Parar coleta automática** — encerra o loop quando não precisar mais.
+
+Cada linha gravada inclui um `timestamp`, então você pode analisar variação de preços ao longo do tempo e identificar padrões de compra e venda com base em histórico real, não apenas na cotação do momento.
+
 ## CSV tratado para análise
 
 O arquivo `data/cotacoes.csv` guarda, por leitura:
 
-`ticker, nome, ultimo, abertura, maxima, minima, variacao_dia`
+`timestamp, ticker, nome, ultimo, abertura, maxima, minima, variacao_dia`
 
 Pode ser aberto direto no Excel, Google Planilhas ou qualquer ferramenta de análise de dados para estudar variação de preços e encontrar padrões de compra e venda.
 
